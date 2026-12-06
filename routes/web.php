@@ -107,17 +107,22 @@ Route::group(['middleware' => 'admin'], function () {
     Route::get('/admin/orders', [AdminController::class, 'orders'])->name('orders');
     Route::get('/admin/sales', [AdminController::class, 'sales'])->name('sales');
     Route::get('/admin/users', [AdminController::class, 'users'])->name('users');
+    Route::get('/admin/search', [AdminController::class, 'search'])->name('admin.search');
+    Route::get('/admin/settings', [AdminController::class, 'settings'])->name('admin.settings');
     Route::get('/searchLatestProduct', [AdminController::class, 'searchLatestProduct'])->name('searchLatestProduct');
     Route::get('/searchRecentOrder', [AdminController::class, 'searchRecentOrder'])->name('searchRecentOrder');
     Route::delete('/message/{id}', [AdminController::class, 'deleteMessage'])->name('deleteMessage');
 
     // Product management (previously reachable without signing in)
     Route::get('/admin/product', [ProductController::class, 'displayItems'])->name('product');
+    Route::get('/admin/product/create', [ProductController::class, 'createItem'])->name('admin.products.create');
     Route::post('/items', [ProductController::class, 'addItem'])->name('addItem');
     Route::get('/items/{id}', [ProductController::class, 'editItem'])->name('editItem');
     Route::put('/items/{id}', [ProductController::class, 'updateItem'])->name('updateItem');
     Route::delete('/items/{id}', [ProductController::class, 'deleteItem'])->name('deleteItem');
     Route::get('/searchItems', [ProductController::class, 'searchItems'])->name('searchItems');
 
-    Route::get('/admin/orders/{id}', [OrderController::class, 'editOrder'])->name('editOrder');
+    // Order details; advancing the status changes data, so it is a POST (with CSRF), not a link.
+    Route::get('/admin/orders/{id}', [AdminController::class, 'showOrder'])->whereNumber('id')->name('admin.orders.show');
+    Route::post('/admin/orders/{id}', [OrderController::class, 'editOrder'])->whereNumber('id')->name('editOrder');
 });

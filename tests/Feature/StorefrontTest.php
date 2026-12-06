@@ -326,7 +326,8 @@ class StorefrontTest extends TestCase
         $this->assertNotNull(Item::find(1));
 
         $admin = User::find(1);
-        $this->actingAs($admin)->get('/admin/product')->assertOk()->assertSee('Fragrance details');
+        $this->actingAs($admin)->get('/admin/product')->assertOk()->assertSee('Red Rose');
+        $this->actingAs($admin)->get('/admin/product/create')->assertOk()->assertSee('Fragrance profile');
         $this->actingAs($admin)->put('/items/1', [
             'item' => 'Red Rose', 'description' => 'Female Perfume', 'qty' => 20, 'price' => 1750,
             'fragrance_family' => 'Floral', 'heart_notes' => 'Rose, Peony', 'is_featured' => '1',

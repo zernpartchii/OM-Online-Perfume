@@ -1,74 +1,91 @@
-<!DOCTYPE html>
-<html lang="en">
+@extends('layouts.admin')
 
-<head>
-    @include('assets')
-</head>
+@section('title', 'Order items')
 
-<body>
-    @include('admin.topbar')
-    @include('message')
-    <style>
-        body {
-            background-color: #EAEAEA;
-        }
+@php
+    $c = config('shop.currency');
+    $sort = $filters['sort'] ?? 'newest';
+    $chips = [];
+    if (!empty($filters['q'])) $chips['“' . $filters['q'] . '”'] = 'q';
+    if (!empty($filters['status'])) $chips[$statuses[$filters['status']]] = 'status';
+@endphp
 
-        .bi {
-            font-size: 100px;
-        }
-    </style>
-    <div class="container mt-3">
-        <div class="row rounded bg-body mb-3 py-2">
-            <h1 class="text-center">CUSTOMER ORDER</h1>
-        </div>
-        <div class="row rounded bg-body mb-3 py-2">
-            <h1>Order Items</h1>
-            <div class="table-responsive">
-                <table class="table table-striped" id="customer_order">
-                    <thead class="table-warning">
+@section('content')
+    <x-admin.page-header title="Order items" description="Every product line across all orders — useful for seeing who bought what."
+        :breadcrumbs="['Sales' => route('orders'), 'Order items' => null]">
+        <x-slot:actions>
+            <a href="{{ route('orders') }}" class="btn"><i class="bi bi-receipt" aria-hidden="true"></i> View orders</a>
+        </x-slot:actions>
+    </x-admin.page-header>
+
+    <section class="card">
+        <form class="toolbar" method="GET" action="{{ route('customer') }}" role="search">
+            @isset($filters['per_page'])<input type="hidden" name="per_page" value="{{ $filters['per_page'] }}">@endisset
+            <x-admin.search-field :value="$filters['q'] ?? ''" placeholder="Customer, order no. or product" label="Search order items" />
+            <label class="sr-only" for="f-status">Order status</label>
+            <select id="f-status" name="status" class="select" data-autosubmit>
+                <option value="">Any status</option>
+                @foreach ($statuses as $key => $label)
+                    <option value="{{ $key }}" @selected(($filters['status'] ?? '') === $key)>{{ $label }}</option>
+                @endforeach
+            </select>
+            <label class="sr-only" for="f-sort">Sort by</label>
+            <select id="f-sort" name="sort" class="select" data-autosubmit>
+                @foreach (['newest' => 'Newest first', 'oldest' => 'Oldest first', 'qty_desc' => 'Quantity: high to low', 'total_desc' => 'Line total: high to low', 'total_asc' => 'Line total: low to high'] as $value => $label)
+                    <option value="{{ $value }}" @selected($sort === $value)>{{ $label }}</option>
+                @endforeach
+            </select>
+            <button type="submit" class="btn">Search</button>
+        </form>
+
+        <x-admin.active-filters :chips="$chips" />
+
+        @if ($lines->isEmpty())
+            <x-admin.empty :icon="$chips ? 'bi-search' : 'bi-list-ul'" :title="$chips ? 'No order items match' : 'No order items yet'">
+                {{ $chips ? 'Try a different search or clear the filters.' : 'Products in placed orders will be listed here.' }}
+                <x-slot:action>@if ($chips)<a href="{{ route('customer') }}" class="btn">Clear filters</a>@endif</x-slot:action>
+            </x-admin.empty>
+        @else
+            <div class="table-wrap">
+                <table class="table responsive">
+                    <thead>
                         <tr>
-                            <th scope="col">#</th>
-                            <th scope="col">Customer Name</th>
-                            <th scope="col">Order ID</th>
-                            <th scope="col">Item Image</th>
-                            <th scope="col">Quantity</th>
-                            <th scope="col">Price</th>
-                            <th scope="col">Total Price</th>
-                            <th scope="col">Date Order</th>
+                            <th scope="col">Product</th>
+                            <th scope="col">Order</th>
+                            <th scope="col">Customer</th>
+                            <x-admin.th-sort label="Qty" asc="qty_desc" desc="qty_desc" :current="$sort" class="text-right" />
+                            <th scope="col" class="text-right">Unit price</th>
+                            <x-admin.th-sort label="Line total" asc="total_asc" desc="total_desc" :current="$sort" class="text-right" />
+                            <th scope="col">Status</th>
+                            <x-admin.th-sort label="Date" asc="oldest" desc="newest" :current="$sort" />
                         </tr>
                     </thead>
-                    <tbody class="align-middle">
-                        @foreach ($customerOrder as $customerOrder)
-                        <tr>
-                            <th scope="row">{{ $customerOrder->id }}</th>
-                            <td>{{ $customerOrder->order->name }}</td>
-                            <td>{{ $customerOrder->order_id }}</td>
-                            <td>
-                                <img src="{{ asset($customerOrder->item->image) }}" alt="Item Image" width="50">
-                            </td>
-                            <td>{{ $customerOrder->quantity }}</td>
-                            <td>₱{{ number_format($customerOrder->item->price) }}</td>
-                            <td>₱{{ number_format($customerOrder->total_price) }}</td>
-                            <td>{{ $customerOrder->order->created_at }}</td>
-                        </tr>
+                    <tbody>
+                        @foreach ($lines as $line)
+                            <tr>
+                                <td class="cell-primary">
+                                    <div class="cell-main">
+                                        @if ($line->item)<img src="{{ $line->item->image_url }}" alt="" class="cell-thumb" loading="lazy">@endif
+                                        <div style="min-width:0">
+                                            <span class="cell-title">{{ $line->item->item ?? 'Product #' . $line->item_id }}</span>
+                                            <span class="cell-sub">{{ $line->item->brand ?? '' }}</span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td data-label="Order"><a href="{{ route('admin.orders.show', $line->order_id) }}" class="card-link">{{ $line->order->number }}</a></td>
+                                <td data-label="Customer">{{ $line->order->name }}</td>
+                                <td data-label="Qty" class="text-right num">{{ $line->quantity }}</td>
+                                <td data-label="Unit price" class="text-right num nowrap">{{ $c }}{{ number_format($line->quantity ? $line->total_price / $line->quantity : 0, 2) }}</td>
+                                <td data-label="Line total" class="text-right num nowrap"><strong style="font-weight:500">{{ $c }}{{ number_format($line->total_price, 2) }}</strong></td>
+                                <td data-label="Status"><x-admin.status-badge :status="$line->order->status" /></td>
+                                <td data-label="Date" class="nowrap small">{{ $line->order->created_at?->format('M j, Y') }}</td>
+                            </tr>
                         @endforeach
                     </tbody>
                 </table>
             </div>
-        </div>
-    </div>
-    <script>
-        $(document).ready(function() {
-            $('#customer_order').DataTable({
-                lengthMenu: [
-                    [10, 25, 50, -1],
-                    [10, 25, 50, 'All'],
-                ],
-                paging: true,
-            });
-        });
-    </script>
-    @include('footer')
-</body>
+        @endif
 
-</html>
+        <x-admin.pagination :paginator="$lines" noun="line" />
+    </section>
+@endsection

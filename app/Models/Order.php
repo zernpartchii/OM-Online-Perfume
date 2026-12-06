@@ -96,6 +96,14 @@ class Order extends Model
         return $index === false ? 0 : $index;
     }
 
+    /** The status the admin can move this order to next, or null once completed. */
+    public function getNextStatusAttribute(): ?string
+    {
+        $index = array_search($this->normalized_status, self::STATUS_FLOW, true);
+
+        return $index === false ? null : (self::STATUS_FLOW[$index + 1] ?? null);
+    }
+
     public function getCanCancelAttribute(): bool
     {
         return $this->normalized_status === 'pending';

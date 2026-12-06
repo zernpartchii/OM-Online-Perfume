@@ -24,13 +24,13 @@ class OrderController extends Controller
         ];
 
         if (!isset($next[$order->status])) {
-            return redirect()->route('orders')->with('fail', 'This order is already completed.');
+            return back()->with('fail', 'Order ' . $order->number . ' is already completed.');
         }
 
         [$status, $message] = $next[$order->status];
         $order->status = $status;
         $order->save();
 
-        return redirect()->route('orders')->with('success', $message);
+        return back()->with('success', $order->number . ': ' . $message);
     }
 }

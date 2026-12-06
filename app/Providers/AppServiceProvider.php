@@ -2,7 +2,9 @@
 
 namespace App\Providers;
 
+use App\Models\Contact;
 use App\Models\Item;
+use App\Models\Order;
 use App\Services\CartService;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -32,6 +34,16 @@ class AppServiceProvider extends ServiceProvider
                 ->values();
 
             $view->with('searchSuggestions', $suggestions);
+        });
+
+        // Admin sidebar badges and notifications — live counts only.
+        View::composer('layouts.admin', function ($view) {
+            $view->with('adminAlerts', [
+                'pendingOrders' => Order::where('status', 'pending')->count(),
+                'lowStock' => Item::where('qty', '>', 0)->where('qty', '<=', Item::LOW_STOCK)->count(),
+                'outOfStock' => Item::where('qty', '<=', 0)->count(),
+                'newMessages' => Contact::where('created_at', '>=', now()->subDays(7))->count(),
+            ]);
         });
     }
 }

@@ -1,398 +1,119 @@
-<!DOCTYPE html>
-<html lang="en">
+@extends('layouts.admin')
 
-<head>
-    @include('assets')
-</head>
+@section('title', 'Orders')
 
-<body>
-    @include('admin.topbar')
-    @include('message')
-    <style>
-        body {
-            background-color: #EAEAEA;
-        }
+@php
+    $c = config('shop.currency');
+    $sort = $filters['sort'] ?? 'newest';
+    $current = $filters['status'] ?? null;
+    $chips = [];
+    if (!empty($filters['q'])) $chips['“' . $filters['q'] . '”'] = 'q';
+    if (!empty($filters['from']) || !empty($filters['to'])) {
+        $chips[trim((!empty($filters['from']) ? \Carbon\Carbon::parse($filters['from'])->format('M j, Y') : '…') . ' – ' . (!empty($filters['to']) ? \Carbon\Carbon::parse($filters['to'])->format('M j, Y') : 'today'))] = ['from', 'to'];
+    }
+@endphp
 
-        .bi {
-            font-size: 100px;
-        }
-    </style>
-    <div class="container mt-3 db" id="1">
-        <div class="row rounded bg-body mb-3 py-2">
-            <h1 class="text-center">ORDER STATUS</h1>
-        </div>
-        <div class="row rounded bg-body mb-3 py-2">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h1>Order Pending</h1>
-                <div class="btn-group bg-black float-end">
-                    <button type="button" class="btn fw-semibold text-white dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><span class="bi-filter"></span></a>
-                    </button>
-                    <ul class="dropdown-menu dropdown-menu-end">
-                        <li><a class="dropdown-item" href="#1">Order Pending</a></li>
-                        <li><a class="dropdown-item" href="#2">Order Process</a></li>
-                        <li><a class="dropdown-item" href="#3">Order Shipped</a></li>
-                        <li><a class="dropdown-item" href="#4">Order Delivered</a></li>
-                        <li><a class="dropdown-item" href="#5">Order Completed</a></li>
-                    </ul>
-                </div>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-striped align-middle" id="order_pending">
-                    <thead class="table-warning">
+@section('content')
+    <x-admin.page-header title="Orders" description="Track every order and move it through processing, shipping and delivery."
+        :breadcrumbs="['Sales' => route('orders'), 'Orders' => null]">
+        <x-slot:actions>
+            <a href="{{ route('customer') }}" class="btn"><i class="bi bi-list-ul" aria-hidden="true"></i> Order items</a>
+        </x-slot:actions>
+    </x-admin.page-header>
+
+    <section class="card">
+        <nav class="tabs" aria-label="Filter by status">
+            <a href="{{ request()->fullUrlWithQuery(['status' => null, 'page' => null]) }}" class="tab {{ $current ? '' : 'active' }}" @unless ($current) aria-current="true" @endunless>
+                All <span class="count">{{ $statusCounts['all'] }}</span>
+            </a>
+            @foreach ($statuses as $key => $label)
+                <a href="{{ request()->fullUrlWithQuery(['status' => $key, 'page' => null]) }}" class="tab {{ $current === $key ? 'active' : '' }}" @if ($current === $key) aria-current="true" @endif>
+                    {{ $label }} <span class="count">{{ $statusCounts[$key] }}</span>
+                </a>
+            @endforeach
+        </nav>
+
+        <form class="toolbar" method="GET" action="{{ route('orders') }}" role="search">
+            @foreach (['status', 'per_page'] as $keep)
+                @isset($filters[$keep])<input type="hidden" name="{{ $keep }}" value="{{ $filters[$keep] }}">@endisset
+            @endforeach
+            <x-admin.search-field :value="$filters['q'] ?? ''" placeholder="Order no., name, email or phone" label="Search orders" />
+            <label class="toolbar-label" for="f-from">From</label>
+            <input id="f-from" type="date" name="from" class="input" value="{{ $filters['from'] ?? '' }}" max="{{ now()->toDateString() }}">
+            <label class="toolbar-label" for="f-to">to</label>
+            <input id="f-to" type="date" name="to" class="input" value="{{ $filters['to'] ?? '' }}" max="{{ now()->toDateString() }}">
+            <label class="sr-only" for="f-sort">Sort by</label>
+            <select id="f-sort" name="sort" class="select" data-autosubmit>
+                @foreach (['newest' => 'Newest first', 'oldest' => 'Oldest first', 'total_desc' => 'Total: high to low', 'total_asc' => 'Total: low to high', 'customer' => 'Customer A–Z'] as $value => $label)
+                    <option value="{{ $value }}" @selected($sort === $value)>{{ $label }}</option>
+                @endforeach
+            </select>
+            <button type="submit" class="btn">Apply</button>
+        </form>
+
+        <x-admin.active-filters :chips="$chips" />
+
+        @if ($orders->isEmpty())
+            @if ($chips || $current)
+                <x-admin.empty icon="bi-search" title="No orders match">
+                    {{ $current ? 'There are no ' . strtolower($statuses[$current]) . ' orders' : 'Nothing found' }}{{ $chips ? ' for these filters' : '' }}.
+                    <x-slot:action>@if ($chips)<a href="{{ route('orders', array_filter(['status' => $current])) }}" class="btn">Clear filters</a>@endif</x-slot:action>
+                </x-admin.empty>
+            @else
+                <x-admin.empty icon="bi-receipt" title="No orders yet">Orders placed on the storefront will appear here.</x-admin.empty>
+            @endif
+        @else
+            <div class="table-wrap">
+                <table class="table responsive">
+                    <thead>
                         <tr>
-                            <th scope="col">Order ID</th>
-                            <th scope="col">Name</th>
-                            <th scope="col">Email</th>
-                            <th scope="col">Phone</th>
-                            <th scope="col">Address</th>
-                            <th scope="col">Total Items</th>
-                            <th scope="col">Total Price</th>
-                            <th scope="col">Payment Method</th>
+                            <x-admin.th-sort label="Order" asc="oldest" desc="newest" :current="$sort" />
+                            <x-admin.th-sort label="Customer" asc="customer" desc="customer" :current="$sort" default="asc" />
+                            <th scope="col">Items</th>
+                            <x-admin.th-sort label="Total" asc="total_asc" desc="total_desc" :current="$sort" class="text-right" />
+                            <th scope="col">Payment</th>
                             <th scope="col">Status</th>
-                            <th scope="col">Date Order</th>
-                            <th scope="col">Action</th>
+                            <th scope="col" class="actions"><span class="sr-only">Actions</span></th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach ($order_pending as $order_pending)
-                        <tr>
-                            <th scope="row">{{ $order_pending->id }}</th>
-                            <td>{{ $order_pending->name }}</td>
-                            <td>{{ $order_pending->email }}</td>
-                            <td>{{ $order_pending->phone }}</td>
-                            <td>{{ $order_pending->address }}</td>
-                            <td>{{ $order_pending->total_items }}</td>
-                            <td>₱{{ number_format($order_pending->total_price) }}</td>
-                            <td>{{ $order_pending->payment_method }}</td>
-                            <td>
-                                @if($order_pending->status == 'pending')
-                                <span class="badge bg-warning">
-                                    {{ $order_pending->status }}
-                                </span>
-                                @endif
-                            </td>
-                            <td>{{ $order_pending->created_at }}</td>
-                            <th>
-                                <form action="{{ route('editOrder', $order_pending->id) }}" method="GET">
-                                    @csrf
-                                    <button type="submit" class="btn btn-success">
-                                        <i class="bi-check-circle"></i>
-                                    </button>
-                                </form>
-                            </th>
-                        </tr>
+                        @foreach ($orders as $order)
+                            @php $next = $order->next_status; @endphp
+                            <tr>
+                                <td class="cell-primary">
+                                    <a href="{{ route('admin.orders.show', $order->id) }}" class="cell-title">{{ $order->number }}</a>
+                                    <span class="cell-sub" title="{{ $order->created_at }}">{{ $order->created_at?->format('M j, Y · g:i A') }}</span>
+                                </td>
+                                <td data-label="Customer">
+                                    <span class="cell-title" style="font-weight:400">{{ $order->name }}</span>
+                                    <span class="cell-sub">{{ $order->email }}</span>
+                                </td>
+                                <td data-label="Items" class="num">{{ $order->total_items }}</td>
+                                <td data-label="Total" class="text-right num nowrap">{{ $c }}{{ number_format($order->total_price, 2) }}</td>
+                                <td data-label="Payment"><span class="small">{{ $order->payment_label }}</span></td>
+                                <td data-label="Status"><x-admin.status-badge :status="$order->status" /></td>
+                                <td class="actions">
+                                    <div class="actions-inner">
+                                        @if ($next)
+                                            <form action="{{ route('editOrder', $order->id) }}" method="POST"
+                                                data-confirm="{{ $order->number }} for {{ $order->name }} will move from {{ $statuses[$order->normalized_status] ?? $order->status }} to {{ $statuses[$next] }}."
+                                                data-confirm-title="Mark as {{ strtolower($statuses[$next]) }}?" data-confirm-button="Mark as {{ strtolower($statuses[$next]) }}">
+                                                @csrf
+                                                <button type="submit" class="btn btn-sm" title="Move to {{ $statuses[$next] }}">
+                                                    <i class="bi bi-arrow-right-circle" aria-hidden="true"></i> {{ $statuses[$next] }}
+                                                </button>
+                                            </form>
+                                        @endif
+                                        <a href="{{ route('admin.orders.show', $order->id) }}" class="btn btn-sm btn-ghost">View</a>
+                                    </div>
+                                </td>
+                            </tr>
                         @endforeach
                     </tbody>
                 </table>
             </div>
-        </div>
-        <div class="row rounded bg-body mb-3 py-2">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h1 id="2">Order Processed</h1>
-                <div class="btn-group bg-black float-end">
-                    <button type="button" class="btn fw-semibold text-white dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><span class="bi-filter"></span></a>
-                    </button>
-                    <ul class="dropdown-menu dropdown-menu-end">
-                        <li><a class="dropdown-item" href="#1">Order Pending</a></li>
-                        <li><a class="dropdown-item" href="#2">Order Process</a></li>
-                        <li><a class="dropdown-item" href="#3">Order Shipped</a></li>
-                        <li><a class="dropdown-item" href="#4">Order Delivered</a></li>
-                        <li><a class="dropdown-item" href="#5">Order Completed</a></li>
-                    </ul>
-                </div>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-striped align-middle" id="order_process">
-                    <thead class="table-warning">
-                        <tr>
-                            <th scope="col">Order ID</th>
-                            <th scope="col">Name</th>
-                            <th scope="col">Email</th>
-                            <th scope="col">Phone</th>
-                            <th scope="col">Address</th>
-                            <th scope="col">Total Items</th>
-                            <th scope="col">Total Price</th>
-                            <th scope="col">Payment Method</th>
-                            <th scope="col">Status</th>
-                            <th scope="col">Date Process</th>
-                            <th scope="col">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($order_process as $order_process)
-                        <tr>
-                            <th scope="row">{{ $order_process->id }}</th>
-                            <td>{{ $order_process->name }}</td>
-                            <td>{{ $order_process->email }}</td>
-                            <td>{{ $order_process->phone }}</td>
-                            <td>{{ $order_process->address }}</td>
-                            <td>{{ $order_process->total_items }}</td>
-                            <td>₱{{ number_format($order_process->total_price) }}</td>
-                            <td>{{ $order_process->payment_method }}</td>
-                            <td>
-                                @if($order_process->status == 'processed')
-                                <span class="badge bg-info">
-                                    {{ $order_process->status }}
-                                </span>
-                                @endif
-                            </td>
-                            <td>{{ $order_process->updated_at }}</td>
-                            <th>
-                                <form action="{{ route('editOrder', $order_process->id) }}" method="GET">
-                                    @csrf
-                                    <button type="submit" class="btn btn-success">
-                                        <i class="bi-check-circle"></i>
-                                    </button>
-                                </form>
-                            </th>
-                        </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </div>
-        <div class="row rounded bg-body mb-3 py-2">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h1 id="3">Order Shipped</h1>
-                <div class="btn-group bg-black float-end">
-                    <button type="button" class="btn fw-semibold text-white dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><span class="bi-filter"></span></a>
-                    </button>
-                    <ul class="dropdown-menu dropdown-menu-end">
-                        <li><a class="dropdown-item" href="#1">Order Pending</a></li>
-                        <li><a class="dropdown-item" href="#2">Order Process</a></li>
-                        <li><a class="dropdown-item" href="#3">Order Shipped</a></li>
-                        <li><a class="dropdown-item" href="#4">Order Delivered</a></li>
-                        <li><a class="dropdown-item" href="#5">Order Completed</a></li>
-                    </ul>
-                </div>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-striped align-middle" id="order_shipped">
-                    <thead class="table-warning">
-                        <tr>
-                            <th scope="col">Order ID</th>
-                            <th scope="col">Name</th>
-                            <th scope="col">Email</th>
-                            <th scope="col">Phone</th>
-                            <th scope="col">Address</th>
-                            <th scope="col">Total Items</th>
-                            <th scope="col">Total Price</th>
-                            <th scope="col">Payment Method</th>
-                            <th scope="col">Status</th>
-                            <th scope="col">Date Shipped</th>
-                            <th scope="col">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($order_shipped as $order_shipped)
-                        <tr>
-                            <th scope="row">{{ $order_shipped->id }}</th>
-                            <td>{{ $order_shipped->name }}</td>
-                            <td>{{ $order_shipped->email }}</td>
-                            <td>{{ $order_shipped->phone }}</td>
-                            <td>{{ $order_shipped->address }}</td>
-                            <td>{{ $order_shipped->total_items }}</td>
-                            <td>₱{{ number_format($order_shipped->total_price) }}</td>
-                            <td>{{ $order_shipped->payment_method }}</td>
-                            <td>
-                                @if($order_shipped->status == 'shipped')
-                                <span class="badge bg-primary">
-                                    {{ $order_shipped->status }}
-                                </span>
-                                @endif
-                            </td>
-                            <td>{{ $order_shipped->updated_at }}</td>
-                            <th>
-                                <form action="{{ route('editOrder', $order_shipped->id) }}" method="GET">
-                                    @csrf
-                                    <button type="submit" class="btn btn-success">
-                                        <i class="bi-check-circle"></i>
-                                    </button>
-                                </form>
-                            </th>
-                        </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </div>
-        <div class="row rounded bg-body mb-3 py-2">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h1 id="4">Order Delivered</h1>
-                <div class="btn-group bg-black float-end">
-                    <button type="button" class="btn fw-semibold text-white dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><span class="bi-filter"></span></a>
-                    </button>
-                    <ul class="dropdown-menu dropdown-menu-end">
-                        <li><a class="dropdown-item" href="#1">Order Pending</a></li>
-                        <li><a class="dropdown-item" href="#2">Order Process</a></li>
-                        <li><a class="dropdown-item" href="#3">Order Shipped</a></li>
-                        <li><a class="dropdown-item" href="#4">Order Delivered</a></li>
-                        <li><a class="dropdown-item" href="#5">Order Completed</a></li>
-                    </ul>
-                </div>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-striped align-middle" id="order_delivered">
-                    <thead class="table-warning">
-                        <tr>
-                            <th scope="col">Order ID</th>
-                            <th scope="col">Name</th>
-                            <th scope="col">Email</th>
-                            <th scope="col">Phone</th>
-                            <th scope="col">Address</th>
-                            <th scope="col">Total Items</th>
-                            <th scope="col">Total Price</th>
-                            <th scope="col">Payment Method</th>
-                            <th scope="col">Status</th>
-                            <th scope="col">Date Delivered</th>
-                            <th scope="col">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($order_delivered as $order_delivered)
-                        <tr>
-                            <th scope="row">{{ $order_delivered->id }}</th>
-                            <td>{{ $order_delivered->name }}</td>
-                            <td>{{ $order_delivered->email }}</td>
-                            <td>{{ $order_delivered->phone }}</td>
-                            <td>{{ $order_delivered->address }}</td>
-                            <td>{{ $order_delivered->total_items }}</td>
-                            <td>₱{{ number_format($order_delivered->total_price) }}</td>
-                            <td>{{ $order_delivered->payment_method }}</td>
-                            <td>
-                                @if($order_delivered->status == 'delivered')
-                                <span class="badge bg-danger">
-                                    {{ $order_delivered->status }}
-                                </span>
-                                @endif
-                            </td>
-                            <td>{{ $order_delivered->updated_at }}</td>
-                            <th>
-                                <form action="{{ route('editOrder', $order_delivered->id) }}" method="GET">
-                                    @csrf
-                                    <button type="submit" class="btn btn-success">
-                                        <i class="bi-check-circle"></i>
-                                    </button>
-                                </form>
-                            </th>
-                        </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </div>
-        <div class="row rounded bg-body mb-3 py-2">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h1 id="5">Order Completed</h1>
-                <div class="btn-group bg-black float-end">
-                    <button type="button" class="btn fw-semibold text-white dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false"><span class="bi-filter"></span></a>
-                    </button>
-                    <ul class="dropdown-menu dropdown-menu-end">
-                        <li><a class="dropdown-item" href="#1">Order Pending</a></li>
-                        <li><a class="dropdown-item" href="#2">Order Process</a></li>
-                        <li><a class="dropdown-item" href="#3">Order Shipped</a></li>
-                        <li><a class="dropdown-item" href="#4">Order Delivered</a></li>
-                        <li><a class="dropdown-item" href="#5">Order Completed</a></li>
-                    </ul>
-                </div>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-striped align-middle" id="order_completed">
-                    <thead class="table-warning">
-                        <tr>
-                            <th scope="col">Order ID</th>
-                            <th scope="col">Name</th>
-                            <th scope="col">Email</th>
-                            <th scope="col">Phone</th>
-                            <th scope="col">Address</th>
-                            <th scope="col">Total Items</th>
-                            <th scope="col">Total Price</th>
-                            <th scope="col">Payment Method</th>
-                            <th scope="col">Status</th>
-                            <th scope="col">Date Delivered</th>
-                            <!-- <th scope="col">Action</th> -->
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($order_completed as $order_completed)
-                        <tr>
-                            <th scope="row">{{ $order_completed->id }}</th>
-                            <td>{{ $order_completed->name }}</td>
-                            <td>{{ $order_completed->email }}</td>
-                            <td>{{ $order_completed->phone }}</td>
-                            <td>{{ $order_completed->address }}</td>
-                            <td>{{ $order_completed->total_items }}</td>
-                            <td>₱{{ number_format($order_completed->total_price) }}</td>
-                            <td>{{ $order_completed->payment_method }}</td>
-                            <td>
-                                @if($order_completed->status == 'completed')
-                                <span class="badge bg-success">
-                                    {{ $order_completed->status }}
-                                </span>
-                                @endif
-                            </td>
-                            <td>{{ $order_completed->updated_at }}</td>
-                            <!-- <th>
-                                <form action="{{ route('editOrder', $order_completed->id) }}" method="GET">
-                                    @csrf
-                                    <button type="submit" class="btn btn-success">
-                                        <i class="bi-check-circle"></i>
-                                    </button>
-                                </form>
-                            </th> -->
-                        </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-    <script>
-        $(document).ready(function() {
-            $('#order_pending').DataTable({
-                lengthMenu: [
-                    [10, 25, 50, -1],
-                    [10, 25, 50, 'All'],
-                ],
-            });
-        });
+        @endif
 
-        $(document).ready(function() {
-            $('#order_process').DataTable({
-                lengthMenu: [
-                    [10, 25, 50, -1],
-                    [10, 25, 50, 'All'],
-                ],
-            });
-        });
-        $(document).ready(function() {
-            $('#order_shipped').DataTable({
-                lengthMenu: [
-                    [10, 25, 50, -1],
-                    [10, 25, 50, 'All'],
-                ],
-            });
-        });
-
-        $(document).ready(function() {
-            $('#order_delivered').DataTable({
-                lengthMenu: [
-                    [10, 25, 50, -1],
-                    [10, 25, 50, 'All'],
-                ],
-            });
-        });
-
-        $(document).ready(function() {
-            $('#order_completed').DataTable({
-                lengthMenu: [
-                    [10, 25, 50, -1],
-                    [10, 25, 50, 'All'],
-                ],
-            });
-        });
-    </script>
-    @include('footer')
-</body>
-
-</html>
+        <x-admin.pagination :paginator="$orders" noun="order" />
+    </section>
+@endsection

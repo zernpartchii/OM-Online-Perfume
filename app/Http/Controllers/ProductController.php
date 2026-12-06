@@ -6,6 +6,7 @@ use App\Models\Item;
 use App\Models\Wishlist;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
@@ -24,7 +25,7 @@ class ProductController extends Controller
         $item->gallery = $this->storeGallery($request);
         $item->save();
 
-        return redirect()->back()->with('success', 'Item added successfully.');
+        return redirect()->route('product')->with('success', '"' . $item->item . '" was added to the catalogue.');
     }
 
     public function updateItem(Request $request, $id)
@@ -57,10 +58,64 @@ class ProductController extends Controller
         return redirect()->route('product')->with('success', 'Item updated successfully');
     }
 
-    public function displayItems()
+    public function displayItems(Request $request)
     {
-        $items = Item::all();
-        return view('admin/product', compact('items'));
+        $valid = Validator::make($request->query(), [
+            'q' => 'nullable|string|max:100',
+            'stock' => 'nullable|in:in,low,out',
+            'gender' => ['nullable', Rule::in(array_keys(config('shop.genders')))],
+            'brand' => 'nullable|string|max:100',
+            'flag' => 'nullable|in:featured,exclusive,sale',
+            'sort' => 'nullable|in:newest,oldest,name,price_asc,price_desc,stock_asc,stock_desc',
+            'per_page' => 'nullable|integer|in:' . implode(',', AdminController::PER_PAGE),
+        ])->valid();
+        $filters = array_filter($valid, fn ($v) => $v !== null && $v !== '');
+        $filters['per_page'] = (int) ($filters['per_page'] ?? AdminController::PER_PAGE[0]);
+
+        $base = Item::query()
+            ->search($filters['q'] ?? null)
+            ->when($filters['gender'] ?? null, fn ($q, $g) => $q->where('gender', $g))
+            ->when($filters['brand'] ?? null, fn ($q, $b) => $q->where('brand', $b))
+            ->when($filters['flag'] ?? null, fn ($q, $flag) => match ($flag) {
+                'featured' => $q->where('is_featured', true),
+                'exclusive' => $q->where('is_exclusive', true),
+                'sale' => $q->onSale(),
+            });
+
+        $stockCounts = [
+            'all' => (clone $base)->count(),
+            'in' => (clone $base)->where('qty', '>', Item::LOW_STOCK)->count(),
+            'low' => (clone $base)->where('qty', '>', 0)->where('qty', '<=', Item::LOW_STOCK)->count(),
+            'out' => (clone $base)->where('qty', '<=', 0)->count(),
+        ];
+
+        $items = (clone $base)
+            ->when($filters['stock'] ?? null, fn ($q, $stock) => match ($stock) {
+                'in' => $q->where('qty', '>', Item::LOW_STOCK),
+                'low' => $q->where('qty', '>', 0)->where('qty', '<=', Item::LOW_STOCK),
+                'out' => $q->where('qty', '<=', 0),
+            })
+            ->withCount('customerOrders')
+            ->tap(fn ($q) => match ($filters['sort'] ?? 'newest') {
+                'oldest' => $q->oldest('id'),
+                'name' => $q->orderBy('item'),
+                'price_asc' => $q->orderBy('price'),
+                'price_desc' => $q->orderByDesc('price'),
+                'stock_asc' => $q->orderBy('qty'),
+                'stock_desc' => $q->orderByDesc('qty'),
+                default => $q->latest('id'),
+            })
+            ->paginate($filters['per_page'])
+            ->withQueryString();
+
+        $brands = Item::whereNotNull('brand')->where('brand', '!=', '')->distinct()->orderBy('brand')->pluck('brand');
+
+        return view('admin/product', compact('items', 'filters', 'stockCounts', 'brands'));
+    }
+
+    public function createItem()
+    {
+        return view('admin/product-create');
     }
 
     public function deleteItem(Request $request, $id)
@@ -68,24 +123,19 @@ class ProductController extends Controller
         $item = Item::findOrFail($id);
         $item->delete();
 
-        return redirect()->back()->with('success', 'Item deleted successfully.');
+        return redirect()->back()->with('success', '"' . $item->item . '" was deleted.');
     }
 
     public function editItem($id)
     {
-        $item = Item::findOrFail($id);
+        $item = Item::withCount('customerOrders')->findOrFail($id);
         return view('admin/editproduct', compact('item'));
     }
 
+    /** Legacy search URL: the product list now has its own search. */
     public function searchItems(Request $request)
     {
-        $query = $request->input('query');
-
-        $items = Item::where('item', 'LIKE', "%$query%")
-            ->orWhere('description', 'LIKE', "%$query%")
-            ->get();
-
-        return view('admin/product', compact('items'));
+        return redirect()->route('product', array_filter(['q' => $request->input('query')]));
     }
 
     private function validateItem(Request $request, bool $creating): array
