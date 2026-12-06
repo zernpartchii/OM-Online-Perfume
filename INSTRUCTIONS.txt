@@ -1,0 +1,13 @@
+To Open the Website first enter this command
+
+#1 php artisan migrate
+- type "yes" and enter
+
+#2 php artisan storage:link
+
+#3 php artisan serve
+
+To login the Admin
+
+email: admin@gmail.com
+pass: admin123
