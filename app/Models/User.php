@@ -25,7 +25,6 @@ class User extends Authenticatable
         'address'
     ];
 
-
     /**
      * The attributes that should be hidden for serialization.
      *
@@ -45,9 +44,42 @@ class User extends Authenticatable
         'email_verified_at' => 'datetime',
     ];
 
-
     public function orders()
     {
         return $this->hasMany(Order::class);
+    }
+
+    public function cartItems()
+    {
+        return $this->hasMany(Cart::class);
+    }
+
+    public function wishlists()
+    {
+        return $this->hasMany(Wishlist::class);
+    }
+
+    public function reviews()
+    {
+        return $this->hasMany(Review::class);
+    }
+
+    public function addresses()
+    {
+        return $this->hasMany(Address::class)->orderByDesc('is_default')->latest();
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin';
+    }
+
+    /** True once the customer has received at least one order containing this item. */
+    public function hasReceived(Item $item): bool
+    {
+        return CustomerOrder::where('customer_orders.user_id', $this->id)
+            ->where('customer_orders.item_id', $item->id)
+            ->whereHas('order', fn ($q) => $q->whereIn('status', ['delivered', 'completed']))
+            ->exists();
     }
 }

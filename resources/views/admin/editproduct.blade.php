@@ -56,8 +56,29 @@
                         </div>
                         <div class="form-group mt-2">
                             <label for="price">Price</label>
-                            <input type="number" name="price" class="form-control" placeholder="Price" value="{{ $item->price }}" required>
+                            <input type="number" step="0.01" name="price" class="form-control" placeholder="Price" value="{{ old('price', $item->price) }}" required>
                         </div>
+                        <hr>
+                        <h6 class="fw-semibold">Fragrance details <small class="text-muted fw-normal">(optional &mdash; enter only verified information)</small></h6>
+                        @if ($errors->any())
+                            <div class="alert alert-danger small">
+                                <ul class="mb-0">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+                            </div>
+                        @endif
+                        @include('admin.partials.product-fields', ['item' => $item])
+                        @if (!empty($item->gallery))
+                            <div class="mt-2">
+                                <label class="form-label small fw-semibold mb-1">Current gallery <span class="text-muted fw-normal">(tick to remove)</span></label>
+                                <div class="d-flex flex-wrap gap-2">
+                                    @foreach ($item->gallery as $path)
+                                        <label class="border rounded p-1 text-center small">
+                                            <img src="{{ asset($path) }}" alt="" width="70" height="70" style="object-fit:contain"><br>
+                                            <input type="checkbox" name="remove_gallery[]" value="{{ $path }}"> Remove
+                                        </label>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endif
                         <div class="btn-group mt-2 d-flex justify-content-between">
                             <button type="submit" class="btn btn-primary">Update</button>
                             <a href="{{ route('product') }}" class="btn btn-danger">Cancel</a>

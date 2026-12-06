@@ -23,36 +23,49 @@
         </div>
         <div class="row rounded bg-body mb-3 py-2">
             <div class="table-responsive">
+                @if ($errors->any())
+                    <div class="alert alert-danger small">
+                        <ul class="mb-0">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+                    </div>
+                @endif
+                <!-- Form for adding a new item -->
+                <form action="{{ route('addItem') }}" method="POST" enctype="multipart/form-data" class="border rounded p-3 mb-3">
+                    @csrf
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold mb-1">Item</label>
+                            <input type="text" name="item" class="form-control" placeholder="Item" value="{{ old('item') }}" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold mb-1">Description</label>
+                            <input type="text" name="description" class="form-control" placeholder="Description" value="{{ old('description') }}" required>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-semibold mb-1">Image</label>
+                            <input type="file" name="image" class="form-control" accept="image/*" required>
+                        </div>
+                        <div class="col-md-1">
+                            <label class="form-label small fw-semibold mb-1">Qty</label>
+                            <input type="number" name="qty" class="form-control" placeholder="Qty" min="0" value="{{ old('qty') }}" required>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-semibold mb-1">Price</label>
+                            <input type="number" step="0.01" name="price" class="form-control" placeholder="Price" min="0" value="{{ old('price') }}" required>
+                        </div>
+                        <div class="col-md-1">
+                            <button type="submit" class="btn btn-success w-100" title="Insert">
+                                <i class="bi-plus-square" style="font-size:1rem"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <details class="mt-3" {{ $errors->any() ? 'open' : '' }}>
+                        <summary class="small fw-semibold text-secondary" style="cursor:pointer">Fragrance details (optional &mdash; enter only verified information)</summary>
+                        <div class="mt-2">
+                            @include('admin.partials.product-fields', ['item' => null])
+                        </div>
+                    </details>
+                </form>
                 <table class="table table-striped">
-                    <tbody>
-                        <!-- Form row for adding new item -->
-                        <tr>
-                            <form action="{{ route('addItem') }}" method="POST" enctype="multipart/form-data">
-                                @csrf
-                                <td>
-                                    <input type="text" name="item" class="form-control" placeholder="Item" required>
-                                </td>
-                                <td>
-                                    <input type="text" name="description" class="form-control" placeholder="Description" required>
-                                </td>
-                                <td>
-                                    <input type="file" name="image" class="form-control" placeholder="Image" required>
-                                </td>
-                                <td>
-                                    <input type="number" name="qty" class="form-control" placeholder="Qty" required oninput="handleInput(event)">
-                                </td>
-                                <td>
-                                    <input type="number" name="price" class="form-control" placeholder="Price" oninput="handleInput(event)" required>
-                                </td>
-                                <td class="col-1">
-                                    <button type="submit" class="btn btn-success w-100">
-                                        <i class="bi-plus-square"> Insert</i>
-                                    </button>
-                                </td>
-                            </form>
-                        </tr>
-                    </tbody>
-                    <!-- </table> -->
                     <table class="table table-striped align-middle" id="product_list">
                         <thead>
                             <tr class="table-warning">

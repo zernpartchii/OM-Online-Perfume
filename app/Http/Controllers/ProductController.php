@@ -2,42 +2,28 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Cart;
 use App\Models\Item;
 use App\Models\Wishlist;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
-    // Your other controller methods...
+    /* ----------------------------------------------------------------- */
+    /* Admin: product management                                         */
+    /* ----------------------------------------------------------------- */
+
     public function addItem(Request $request)
     {
-        $validatedData = $request->validate([
-            'item' => 'required',
-            'description' => 'required',
-            'image' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048', // Validate image file
-            'qty' => 'required|integer',
-            'price' => 'required|numeric',
-        ]);
-
-        if ($request->hasFile('image')) {
-            $image = $request->file('image');
-            $imageName = time() . '.' . $image->getClientOriginalExtension();
-
-            // Move the file directly to the public directory
-            $image->move(public_path('images'), $imageName);
-        }
+        $data = $this->validateItem($request, true);
 
         $item = new Item();
-        $item->item = $request->item;
-        $item->description = $request->description;
-        $item->image = 'images/' . $imageName; // Store relative path
-        $item->qty = $request->qty;
-        $item->price = $request->price;
+        $item->fill($this->attributes($request, $data));
+        $item->image = $this->storeImage($request->file('image'));
+        $item->gallery = $this->storeGallery($request);
         $item->save();
 
-        // Redirect back to the page with a success message
         return redirect()->back()->with('success', 'Item added successfully.');
     }
 
@@ -49,38 +35,27 @@ class ProductController extends Controller
             return redirect()->route('product')->with('fail', 'Item not found');
         }
 
-        $request->validate([
-            'item' => 'required',
-            'description' => 'required',
-            'qty' => 'required|numeric',
-            'price' => 'required|numeric',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048', // Optional image validation
-        ]);
-
-        $item->item = $request->item;
-        $item->description = $request->description;
-        $item->qty = $request->qty;
-        $item->price = $request->price;
+        $data = $this->validateItem($request, false);
+        $item->fill($this->attributes($request, $data));
 
         if ($request->hasFile('image')) {
-            // Delete the old image (optional)
-            if ($item->image && file_exists(public_path($item->image))) {
-                unlink(public_path($item->image));
-            }
-
-            // Store new image in public folder
-            $image = $request->file('image');
-            $imageName = time() . '.' . $image->getClientOriginalExtension();
-            $image->move(public_path('storage/images'), $imageName); // Store image in public/storage/images
-
-            $item->image = 'storage/images/' . $imageName; // Save correct path
+            $this->deletePublicFile($item->image);
+            $item->image = $this->storeImage($request->file('image'));
         }
+
+        $gallery = (array) ($item->gallery ?? []);
+        foreach ((array) $request->input('remove_gallery', []) as $path) {
+            if (in_array($path, $gallery, true)) {
+                $this->deletePublicFile($path);
+                $gallery = array_values(array_diff($gallery, [$path]));
+            }
+        }
+        $item->gallery = array_merge($gallery, $this->storeGallery($request)) ?: null;
 
         $item->save();
 
         return redirect()->route('product')->with('success', 'Item updated successfully');
     }
-
 
     public function displayItems()
     {
@@ -102,7 +77,6 @@ class ProductController extends Controller
         return view('admin/editproduct', compact('item'));
     }
 
-
     public function searchItems(Request $request)
     {
         $query = $request->input('query');
@@ -114,92 +88,115 @@ class ProductController extends Controller
         return view('admin/product', compact('items'));
     }
 
+    private function validateItem(Request $request, bool $creating): array
+    {
+        return $request->validate([
+            'item' => 'required|string|max:255',
+            'description' => 'required|string',
+            'image' => ($creating ? 'required' : 'nullable') . '|image|mimes:jpeg,png,jpg,gif,webp|max:4096',
+            'gallery' => 'nullable|array|max:8',
+            'gallery.*' => 'image|mimes:jpeg,png,jpg,gif,webp|max:4096',
+            'qty' => 'required|integer|min:0',
+            'price' => 'required|numeric|min:0',
+            'original_price' => 'nullable|numeric|gt:price',
+            'brand' => 'nullable|string|max:100',
+            'gender' => ['nullable', Rule::in(array_keys(config('shop.genders')))],
+            'concentration' => ['nullable', Rule::in(array_keys(config('shop.concentrations')))],
+            'size_ml' => 'nullable|integer|min:1|max:5000',
+            'fragrance_family' => 'nullable|string|max:50',
+            'top_notes' => 'nullable|string|max:1000',
+            'heart_notes' => 'nullable|string|max:1000',
+            'base_notes' => 'nullable|string|max:1000',
+            'scent_character' => 'nullable|string|max:255',
+            'longevity' => 'nullable|string|max:255',
+            'sillage' => 'nullable|string|max:255',
+            'occasion' => 'nullable|string|max:255',
+            'season' => 'nullable|string|max:255',
+            'origin' => 'nullable|string|max:255',
+        ], ['original_price.gt' => 'The original price must be higher than the selling price.']);
+    }
+
+    private function attributes(Request $request, array $data): array
+    {
+        $attributes = collect($data)->except(['image', 'gallery'])->map(
+            fn ($value) => is_string($value) ? (trim($value) === '' ? null : trim($value)) : $value
+        )->all();
+
+        $attributes['is_featured'] = $request->boolean('is_featured');
+        $attributes['is_exclusive'] = $request->boolean('is_exclusive');
+
+        return $attributes;
+    }
+
+    private function storeImage($file): string
+    {
+        $name = time() . '_' . bin2hex(random_bytes(4)) . '.' . $file->getClientOriginalExtension();
+        $file->move(public_path('images'), $name);
+
+        return 'images/' . $name;
+    }
+
+    private function storeGallery(Request $request): array
+    {
+        return array_map(fn ($file) => $this->storeImage($file), (array) $request->file('gallery', []));
+    }
+
+    private function deletePublicFile(?string $path): void
+    {
+        if ($path && str_starts_with($path, 'images/') && file_exists(public_path($path))) {
+            @unlink(public_path($path));
+        }
+    }
+
+    /* ----------------------------------------------------------------- */
+    /* Customer: wishlist                                                */
+    /* ----------------------------------------------------------------- */
+
     public function addToWishlist(Request $request)
     {
-        // Get the item ID from the form input
-        $itemId = $request->input('item_id');
+        $data = $request->validate(['item_id' => 'required|integer|exists:items,id']);
+        $userId = Auth::id();
 
-        // Check if the user is logged in and get the user ID
-        $userId = Session::has('user_id') ? Session::get('user_id') : null;
+        $existing = Wishlist::where('user_id', $userId)->where('item_id', $data['item_id'])->first();
 
-        // Create a new Wishlist instance and assign values
-        $wishlist = new Wishlist();
-        $wishlist->item_id = $itemId;
-        $wishlist->user_id = $userId;
-        $wishlist->save();
+        if ($existing && $request->boolean('toggle')) {
+            $existing->delete();
+            $message = 'Removed from your wishlist.';
+            $inWishlist = false;
+        } else {
+            Wishlist::firstOrCreate(['user_id' => $userId, 'item_id' => $data['item_id']]);
+            $message = 'Saved to your wishlist.';
+            $inWishlist = true;
+        }
 
-        // Return a response or redirect the user
-        return redirect()->back()->with('success', 'Item added to wishlist successfully!');
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => $message, 'in_wishlist' => $inWishlist]);
+        }
+
+        return redirect()->back()->with('success', $message);
     }
 
     public function displayWishlists()
     {
-        // Assuming you have authenticated user, retrieve the wishlists for the user
-        $userWishlists = Wishlist::where('user_id', auth()->user()->id)
-            ->with('item')
+        $wishlists = Wishlist::where('user_id', Auth::id())
+            ->whereHas('item')
+            ->with(['item' => fn ($q) => $q->withRatings()])
+            ->latest()
             ->get();
 
-        return view('/users/wishlist', ['wishlists' => $userWishlists]);
+        return view('shop.wishlist', compact('wishlists'));
     }
 
     public function destroy($id)
     {
-        // Find the wishlist by its ID
         $wishlist = Wishlist::findOrFail($id);
 
-        // Check if the wishlist belongs to the authenticated user (optional)
-        if ($wishlist->user_id !== auth()->user()->id) {
+        if ((int) $wishlist->user_id !== (int) Auth::id()) {
             return redirect()->back()->with('fail', 'You are not authorized to delete this wishlist.');
         }
 
-        // Delete the wishlist
         $wishlist->delete();
 
-        return redirect()->back()->with('success', 'Wishlist deleted successfully.');
-    }
-
-    public function addToCart(Request $request)
-    {
-        $validatedData = $request->validate([
-            'item_id' => 'required',
-            'user_id' => 'required',
-            'qty' => 'required|integer|min:1',
-        ]);
-
-        $cartItem = new Cart($validatedData);
-        $cartItem->save();
-
-        return redirect()->back()->with('success', 'Item added to cart successfully!');
-    }
-
-    public function displayCart()
-    {
-        // Assuming you have authenticated user, retrieve the cart items for the user
-        $userCartItems = Cart::where('user_id', auth()->user()->id)
-            ->with('item')
-            ->get();
-
-        return view('/users/cart', ['cartItems' => $userCartItems]);
-    }
-
-    public function deleteCartItem($id)
-    {
-        // Find the cart item based on the id
-        $cartItem = Cart::findOrFail($id);
-
-        // Get the price and quantity of the item being deleted
-        $price = $cartItem->item->price;
-        $quantity = $cartItem->qty;
-
-        // Delete the cart item
-        $cartItem->delete();
-
-        // Recalculate the grand total
-        $grandTotal = session()->get('grandTotal');
-        $grandTotal -= ($price * $quantity);
-        session()->put('grandTotal', $grandTotal);
-
-        // Redirect back or return a response as needed
-        return back()->with('success', 'Item deleted successfully');
+        return redirect()->back()->with('success', 'Removed from your wishlist.');
     }
 }

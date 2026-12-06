@@ -13,6 +13,11 @@ class UserMiddleware
             return $next($request);
         }
 
-        return redirect()->route('login')->with('fail', 'You must be logged in to access this page.');
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => false, 'message' => 'Please sign in to continue.', 'auth_required' => true], 401);
+        }
+
+        // Remember where the visitor was heading so they return there after signing in.
+        return redirect()->guest(route('login'))->with('info', 'Please sign in or create an account to continue.');
     }
 }
